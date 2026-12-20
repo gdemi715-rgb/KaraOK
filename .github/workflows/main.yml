@@ -34,28 +34,217 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Ekstrak ZIP & Build APKs
+      - name: Ekstrak, Optimasi Android 15/16 & Build APKs
         run: |
           ZIP_FILE=$(find . -maxdepth 2 -type f -name "*.zip" | head -n 1)
           if [ -n "$ZIP_FILE" ]; then
             python3 -c "import zipfile; zipfile.ZipFile('$ZIP_FILE').extractall('.')"
           fi
-          python3 - << 'EOF'
-          import os
-          for root, _, files in os.walk("."):
-              if "KaraokeSearchRepository.kt" in files:
-                  p = os.path.join(root, "KaraokeSearchRepository.kt")
-                  txt = open(p, encoding="utf-8").read()
-                  txt = txt.replace('"(?:youtube', '"""(?:youtube').replace('{11})"', '{11})"""')
-                  open(p, "w", encoding="utf-8").write(txt)
-          EOF
           TV_DIR=$(find . -maxdepth 3 -type d -name "KarenKaraokeTV" | head -n 1)
           MIC_DIR=$(find . -maxdepth 3 -type d -name "KarenKaraokeMic" | head -n 1)
+
+          python3 - "$MIC_DIR" << 'EOF'
+          import os, sys
+          mic = sys.argv[1]
+          app = os.path.join(mic, "app")
+          java_dir = os.path.join(app, "src/main/java/com/karen/karaoke/mic")
+          res_dir = os.path.join(app, "src/main/res")
+
+          repo_p = os.path.join(java_dir, "KaraokeSearchRepository.kt")
+          txt = open(repo_p, encoding="utf-8").read()
+          txt = txt.replace('"(?:youtube', '"""(?:youtube').replace('{11})"', '{11})"""')
+          open(repo_p, "w", encoding="utf-8").write(txt)
+
+          open(os.path.join(app, "build.gradle.kts"), "w", encoding="utf-8").write('''plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+          android {
+              namespace = "com.karen.karaoke.mic"
+              compileSdk = 35
+              defaultConfig {
+                  applicationId = "com.karen.karaoke.mic"
+                  minSdk = 26
+                  targetSdk = 35
+                  versionCode = 2
+                  versionName = "1.1.0-A15-A16"
+              }
+              buildTypes {
+                  debug { isMinifyEnabled = false }
+              }
+              packaging {
+                  jniLibs { useLegacyPackaging = false }
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          dependencies {
+              implementation("androidx.core:core-ktx:1.15.0")
+              implementation("androidx.appcompat:appcompat:1.7.0")
+              implementation("com.google.android.material:material:1.12.0")
+              implementation("androidx.recyclerview:recyclerview:1.3.2")
+          }
+          ''')
+
+          open(os.path.join(app, "src/main/AndroidManifest.xml"), "w", encoding="utf-8").write('''<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+              <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+              <uses-permission android:name="android.permission.RECORD_AUDIO" />
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+              <application
+                  android:allowBackup="true"
+                  android:enableOnBackInvokedCallback="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:label="@string/app_name"
+                  android:roundIcon="@mipmap/ic_launcher_round"
+                  android:supportsRtl="true"
+                  android:theme="@style/AppTheme"
+                  android:usesCleartextTraffic="true">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:keepScreenOn="true"
+                      android:screenOrientation="portrait"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <service
+                      android:name=".KaraokeMicForegroundService"
+                      android:enabled="true"
+                      android:exported="false"
+                      android:foregroundServiceType="microphone" />
+              </application>
+          </manifest>
+          ''')
+
+          os.makedirs(os.path.join(res_dir, "mipmap-anydpi-v26"), exist_ok=True)
+          open(os.path.join(res_dir, "drawable/ic_launcher_bg.xml"), "w", encoding="utf-8").write('''<?xml version="1.0" encoding="utf-8"?>
+          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+              <gradient android:angle="135" android:startColor="#0284C7" android:endColor="#7C3AED" />
+          </shape>''')
+          open(os.path.join(res_dir, "drawable/ic_launcher_fg.xml"), "w", encoding="utf-8").write('''<?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#FFFFFF" android:pathData="M54,32c-4.97,0 -9,4.03 -9,9v15c0,4.97 4.03,9 9,9s9,-4.03 9,-9V41C63,36.03 58.97,32 54,32z" />
+              <path android:fillColor="#FDE047" android:pathData="M71,56h-4c0,7.18 -5.82,13 -13,13s-13,-5.82 -13,-13h-4c0,8.72 6.56,15.91 15,16.88V80h4v-7.12C64.44,71.91 71,64.72 71,56z" />
+          </vector>''')
+          ai = '''<?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ic_launcher_bg" />
+              <foreground android:drawable="@drawable/ic_launcher_fg" />
+          </adaptive-icon>'''
+          open(os.path.join(res_dir, "mipmap-anydpi-v26/ic_launcher.xml"), "w", encoding="utf-8").write(ai)
+          open(os.path.join(res_dir, "mipmap-anydpi-v26/ic_launcher_round.xml"), "w", encoding="utf-8").write(ai)
+
+          open(os.path.join(java_dir, "KaraokeMicForegroundService.kt"), "w", encoding="utf-8").write('''package com.karen.karaoke.mic
+          import android.app.*
+          import android.content.*
+          import android.content.pm.ServiceInfo
+          import android.net.wifi.WifiManager
+          import android.os.*
+          import androidx.core.app.NotificationCompat
+
+          class KaraokeMicForegroundService : Service() {
+              companion object {
+                  const val CHANNEL_ID = "karaok_mic_live_channel"
+                  const val NOTIF_ID = 2026
+                  fun startService(context: Context) {
+                      val intent = Intent(context, KaraokeMicForegroundService::class.java)
+                      try {
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+                          else context.startService(intent)
+                      } catch (_: Exception) {}
+                  }
+                  fun stopService(context: Context) {
+                      try { context.stopService(Intent(context, KaraokeMicForegroundService::class.java)) } catch (_: Exception) {}
+                  }
+              }
+              private var wakeLock: PowerManager.WakeLock? = null
+              private var wifiLock: WifiManager.WifiLock? = null
+              override fun onCreate() {
+                  super.onCreate()
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      val ch = NotificationChannel(CHANNEL_ID, "KaraOK Mic Live", NotificationManager.IMPORTANCE_LOW)
+                      getSystemService(NotificationManager::class.java)?.createNotificationChannel(ch)
+                  }
+                  try {
+                      val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                      wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "KaraOK:MicWakeLock")?.apply { setReferenceCounted(false); acquire() }
+                  } catch (_: Exception) {}
+                  try {
+                      val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                      val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else @Suppress("DEPRECATION") WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                      wifiLock = wm?.createWifiLock(mode, "KaraOK:LowLatencyWifiLock")?.apply { setReferenceCounted(false); acquire() }
+                  } catch (_: Exception) {}
+              }
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                  val notif = NotificationCompat.Builder(this, CHANNEL_ID)
+                      .setContentTitle("KaraOK Mic Live Aktif")
+                      .setContentText("Suara mikrofon terhubung ke TV")
+                      .setSmallIcon(R.drawable.ic_launcher_fg)
+                      .setOngoing(true)
+                      .setContentIntent(pi)
+                      .build()
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                      else startForeground(NOTIF_ID, notif)
+                  } catch (_: Exception) {}
+                  return START_STICKY
+              }
+              override fun onDestroy() {
+                  try { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE) else @Suppress("DEPRECATION") stopForeground(true) } catch (_: Exception) {}
+                  try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
+                  try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) {}
+                  super.onDestroy()
+              }
+              override fun onBind(intent: Intent?): IBinder? = null
+          }
+          ''')
+
+          layout_p = os.path.join(res_dir, "layout/activity_main.xml")
+          ltxt = open(layout_p, encoding="utf-8").read()
+          ltxt = ltxt.replace('<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"\n    android:layout_width="match_parent"',
+                              '<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"\n    android:id="@+id/rootLayout"\n    android:layout_width="match_parent"')
+          ltxt = ltxt.replace('<Button\n            android:id="@+id/btnManualIp"',
+                              '<Button\n            android:id="@+id/btnBatteryOpt"\n            android:layout_width="wrap_content"\n            android:layout_height="38dp"\n            android:layout_marginRight="6dp"\n            android:backgroundTint="#1E293B"\n            android:text="Baterai"\n            android:textAllCaps="false"\n            android:textColor="#38BDF8"\n            android:textSize="12sp" />\n\n        <Button\n            android:id="@+id/btnManualIp"')
+          open(layout_p, "w", encoding="utf-8").write(ltxt)
+
+          act_p = os.path.join(java_dir, "MainActivity.kt")
+          atxt = open(act_p, encoding="utf-8").read()
+          atxt = atxt.replace("import android.os.Bundle", "import android.annotation.SuppressLint\nimport android.content.Context\nimport android.content.Intent\nimport android.net.Uri\nimport android.os.Build\nimport android.os.Bundle\nimport android.os.PowerManager\nimport android.provider.Settings\nimport androidx.core.view.ViewCompat\nimport androidx.core.view.WindowCompat\nimport androidx.core.view.WindowInsetsCompat")
+          atxt = atxt.replace("private lateinit var tvConnectionStatus: TextView", "private lateinit var rootLayout: View\n    private lateinit var tvConnectionStatus: TextView\n    private lateinit var btnBatteryOpt: Button")
+          atxt = atxt.replace("setContentView(R.layout.activity_main)", "WindowCompat.setDecorFitsSystemWindows(window, false)\n        setContentView(R.layout.activity_main)")
+          atxt = atxt.replace("bindViews()", "bindViews()\n        val pad = (14 * resources.displayMetrics.density).toInt()\n        ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { v, ins -> val b = ins.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()); v.setPadding(pad + b.left, pad + b.top, pad + b.right, pad + b.bottom); WindowInsetsCompat.CONSUMED }")
+          atxt = atxt.replace("tvConnectionStatus = findViewById(R.id.tvConnectionStatus)", "rootLayout = findViewById(R.id.rootLayout)\n        tvConnectionStatus = findViewById(R.id.tvConnectionStatus)\n        btnBatteryOpt = findViewById(R.id.btnBatteryOpt)")
+          atxt = atxt.replace("btnManualIp.setOnClickListener", "btnBatteryOpt.setOnClickListener { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) { try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply { data = Uri.parse(\"package:$packageName\") }) } catch (_: Exception) { try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {} } } }\n        btnManualIp.setOnClickListener")
+          atxt = atxt.replace("micStreamer.stop()", "micStreamer.stop()\n                KaraokeMicForegroundService.stopService(this)")
+          atxt = atxt.replace("micStreamer.start()", "KaraokeMicForegroundService.startService(this)\n                micStreamer.start()")
+          open(act_p, "w", encoding="utf-8").write(atxt)
+          EOF
+
           mkdir -p built_apks
           (cd "$TV_DIR" && gradle assembleDebug --no-daemon)
           cp "$TV_DIR/app/build/outputs/apk/debug/app-debug.apk" built_apks/KaraOK-TV-Android9.apk
+
           (cd "$MIC_DIR" && gradle assembleDebug --no-daemon)
-          cp "$MIC_DIR/app/build/outputs/apk/debug/app-debug.apk" built_apks/KaraOK-HP-Mic.apk
+          BUILD_TOOLS=$(ls -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+          keytool -genkeypair -v -keystore karaok.keystore -alias karaok -keyalg RSA -keysize 2048 -validity 10000 -storepass karaok123 -keypass karaok123 -dname "CN=KaraOK, OU=Dev, O=KaraOK, L=Surabaya, ST=JawaTimur, C=ID"
+          "$BUILD_TOOLS/zipalign" -p -f 4 "$MIC_DIR/app/build/outputs/apk/debug/app-debug.apk" built_apks/mic-aligned.apk
+          "$BUILD_TOOLS/apksigner" sign --ks karaok.keystore --ks-key-alias karaok --ks-pass pass:karaok123 --key-pass pass:karaok123 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out built_apks/KaraOK-HP-Mic.apk built_apks/mic-aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose built_apks/KaraOK-HP-Mic.apk
 
       - name: Upload KaraOK TV APK
         uses: actions/upload-artifact@v4
