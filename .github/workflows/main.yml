@@ -34,13 +34,16 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Cari Folder Proyek & Build APKs
+      - name: Ekstrak ZIP & Build APKs
         run: |
+          ZIP_FILE=$(find . -maxdepth 2 -type f -name "*.zip" | head -n 1)
+          if [ -n "$ZIP_FILE" ]; then
+            python3 -c "import zipfile; zipfile.ZipFile('$ZIP_FILE').extractall('.')"
+          fi
           TV_DIR=$(find . -maxdepth 3 -type d -name "KarenKaraokeTV" | head -n 1)
           MIC_DIR=$(find . -maxdepth 3 -type d -name "KarenKaraokeMic" | head -n 1)
           if [ -z "$TV_DIR" ] || [ -z "$MIC_DIR" ]; then
-            echo "ERROR: Folder KarenKaraokeTV / KarenKaraokeMic belum ditemukan di repository!"
-            find . -maxdepth 3
+            echo "ERROR: File KaraOK_FullProject.zip belum ada di repository!"
             exit 1
           fi
           mkdir -p built_apks
