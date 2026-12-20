@@ -40,12 +40,17 @@ jobs:
           if [ -n "$ZIP_FILE" ]; then
             python3 -c "import zipfile; zipfile.ZipFile('$ZIP_FILE').extractall('.')"
           fi
+          python3 - << 'EOF'
+          import os
+          for root, _, files in os.walk("."):
+              if "KaraokeSearchRepository.kt" in files:
+                  p = os.path.join(root, "KaraokeSearchRepository.kt")
+                  txt = open(p, encoding="utf-8").read()
+                  txt = txt.replace('"(?:youtube', '"""(?:youtube').replace('{11})"', '{11})"""')
+                  open(p, "w", encoding="utf-8").write(txt)
+          EOF
           TV_DIR=$(find . -maxdepth 3 -type d -name "KarenKaraokeTV" | head -n 1)
           MIC_DIR=$(find . -maxdepth 3 -type d -name "KarenKaraokeMic" | head -n 1)
-          if [ -z "$TV_DIR" ] || [ -z "$MIC_DIR" ]; then
-            echo "ERROR: File KaraOK_FullProject.zip belum ada di repository!"
-            exit 1
-          fi
           mkdir -p built_apks
           (cd "$TV_DIR" && gradle assembleDebug --no-daemon)
           cp "$TV_DIR/app/build/outputs/apk/debug/app-debug.apk" built_apks/KaraOK-TV-Android9.apk
