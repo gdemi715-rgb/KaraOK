@@ -1,13 +1,14 @@
-name: Build KaraOK APKs (TV & HP)
+name: Build KaraOK APKs
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ "main", "master" ]
   workflow_dispatch:
 
 jobs:
   build-apks:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -19,20 +20,10 @@ jobs:
           distribution: 'temurin'
 
       - name: Accept Android SDK Licenses
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          mkdir -p "$SDK_ROOT/licenses"
-          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\nd56f5187479451eabf01fb78af6dfcb131a6481e" > "$SDK_ROOT/licenses/android-sdk-license"
-          printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > "$SDK_ROOT/licenses/android-sdk-preview-license"
-          SDKMANAGER=$(find "$SDK_ROOT" -name "sdkmanager" 2>/dev/null | head -n 1)
-          if [ -n "$SDKMANAGER" ]; then
-            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          fi
+        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
 
       - name: Ekstrak, Terapkan Perbaikan Suara Asli & YouTube TV, lalu Build APKs
         run: |
@@ -40,731 +31,356 @@ jobs:
           if [ -n "$ZIP_FILE" ]; then
             python3 -c "import zipfile; zipfile.ZipFile('$ZIP_FILE').extractall('.')"
           fi
-          TV_DIR=$(find . -maxdepth 3 -type d -name "KarenKaraokeTV" | head -n 1)
-          MIC_DIR=$(find . -maxdepth 3 -type d -name "KarenKaraokeMic" | head -n 1)
 
-          python3 - "$TV_DIR" "$MIC_DIR" << 'EOF'
-          import os, sys
-          tv, mic = sys.argv[1], sys.argv[2]
+          python3 - << 'PYEOF'
+          import os, sys, textwrap
 
-          # --- 1. Perbaikan HP Mic (Android 15/16 + Suara Asli Telepon) ---
-          m_app = os.path.join(mic, "app")
+          tv_dir, mic_dir = "", ""
+          for root, dirs, files in os.walk("."):
+              if "build.gradle.kts" in files and "app" in dirs:
+                  if "KarenKaraokeTV" in root:
+                      tv_dir = root
+                  elif "KarenKaraokeMic" in root:
+                      mic_dir = root
+
+          if not tv_dir or not mic_dir:
+              print("Folder project tidak ditemukan!")
+              sys.exit(1)
+
+          def write_file(path, content):
+              os.makedirs(os.path.dirname(path), exist_ok=True)
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(textwrap.dedent(content).lstrip("\n"))
+
+          # 1. Perbaikan HP Mic (Android 15/16 + Suara Asli Telepon)
+          m_app = os.path.join(mic_dir, "app")
           m_java = os.path.join(m_app, "src/main/java/com/karen/karaoke/mic")
           m_res = os.path.join(m_app, "src/main/res")
 
           repo_p = os.path.join(m_java, "KaraokeSearchRepository.kt")
-          rtxt = open(repo_p, encoding="utf-8").read()
-          rtxt = rtxt.replace('"(?:youtube', '"""(?:youtube').replace('{11})"', '{11})"""')
-          open(repo_p, "w", encoding="utf-8").write(rtxt)
+          if os.path.exists(repo_p):
+              rtxt = open(repo_p, encoding="utf-8").read()
+              rtxt = rtxt.replace('"(?:youtube', '"""(?:youtube').replace('{11})"', '{11})"""')
+              open(repo_p, "w", encoding="utf-8").write(rtxt)
 
-          open(os.path.join(m_app, "build.gradle.kts"), "w", encoding="utf-8").write('''plugins {
-              id("com.android.application")
-              id("org.jetbrains.kotlin.android")
-          }
-          android {
-              namespace = "com.karen.karaoke.mic"
-              compileSdk = 35
-              defaultConfig {
-                  applicationId = "com.karen.karaoke.mic"
-                  minSdk = 26
-                  targetSdk = 35
-                  versionCode = 3
-                  versionName = "1.2.0-NaturalVoice"
+          write_file(os.path.join(m_app, "build.gradle.kts"), '''
+              plugins {
+                  id("com.android.application")
+                  id("org.jetbrains.kotlin.android")
               }
-              buildTypes { debug { isMinifyEnabled = false } }
-              packaging { jniLibs { useLegacyPackaging = false } }
-              compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
+              android {
+                  namespace = "com.karen.karaoke.mic"
+                  compileSdk = 35
+                  defaultConfig {
+                      applicationId = "com.karen.karaoke.mic"
+                      minSdk = 26
+                      targetSdk = 35
+                      versionCode = 3
+                      versionName = "1.2.0-NaturalVoice"
+                  }
+                  buildTypes { debug { isMinifyEnabled = false } }
+                  packaging { jniLibs { useLegacyPackaging = false } }
+                  compileOptions {
+                      sourceCompatibility = JavaVersion.VERSION_17
+                      targetCompatibility = JavaVersion.VERSION_17
+                  }
+                  kotlinOptions { jvmTarget = "17" }
               }
-              kotlinOptions { jvmTarget = "17" }
-          }
-          dependencies {
-              implementation("androidx.core:core-ktx:1.15.0")
-              implementation("androidx.appcompat:appcompat:1.7.0")
-              implementation("com.google.android.material:material:1.12.0")
-              implementation("androidx.recyclerview:recyclerview:1.3.2")
-          }
+              dependencies {
+                  implementation("androidx.core:core-ktx:1.15.0")
+                  implementation("androidx.appcompat:appcompat:1.7.0")
+                  implementation("com.google.android.material:material:1.12.0")
+                  implementation("androidx.recyclerview:recyclerview:1.3.2")
+              }
           ''')
 
-          open(os.path.join(m_app, "src/main/AndroidManifest.xml"), "w", encoding="utf-8").write('''<?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.INTERNET" />
-              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-              <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
-              <uses-permission android:name="android.permission.RECORD_AUDIO" />
-              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-              <uses-permission android:name="android.permission.WAKE_LOCK" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-              <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-              <application
-                  android:allowBackup="true"
-                  android:enableOnBackInvokedCallback="true"
-                  android:icon="@mipmap/ic_launcher"
-                  android:label="@string/app_name"
-                  android:roundIcon="@mipmap/ic_launcher_round"
-                  android:supportsRtl="true"
-                  android:theme="@style/AppTheme"
-                  android:usesCleartextTraffic="true">
-                  <activity
-                      android:name=".MainActivity"
-                      android:exported="true"
-                      android:keepScreenOn="true"
-                      android:screenOrientation="portrait"
-                      android:windowSoftInputMode="adjustResize">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                      </intent-filter>
-                  </activity>
-                  <service
-                      android:name=".KaraokeMicForegroundService"
-                      android:enabled="true"
-                      android:exported="false"
-                      android:foregroundServiceType="microphone" />
-              </application>
-          </manifest>
+          write_file(os.path.join(m_app, "src/main/AndroidManifest.xml"), '''
+              <?xml version="1.0" encoding="utf-8"?>
+              <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                  <uses-permission android:name="android.permission.INTERNET" />
+                  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+                  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+                  <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+                  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+                  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+                  <uses-permission android:name="android.permission.WAKE_LOCK" />
+                  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+                  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+                  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+                  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+                  <application
+                      android:allowBackup="true"
+                      android:enableOnBackInvokedCallback="true"
+                      android:icon="@mipmap/ic_launcher"
+                      android:label="@string/app_name"
+                      android:roundIcon="@mipmap/ic_launcher_round"
+                      android:supportsRtl="true"
+                      android:theme="@style/AppTheme"
+                      android:usesCleartextTraffic="true">
+                      <activity
+                          android:name=".MainActivity"
+                          android:exported="true"
+                          android:keepScreenOn="true"
+                          android:screenOrientation="portrait"
+                          android:windowSoftInputMode="adjustResize">
+                          <intent-filter>
+                              <action android:name="android.intent.action.MAIN" />
+                              <category android:name="android.intent.category.LAUNCHER" />
+                          </intent-filter>
+                      </activity>
+                      <service
+                          android:name=".KaraokeMicForegroundService"
+                          android:enabled="true"
+                          android:exported="false"
+                          android:foregroundServiceType="microphone" />
+                  </application>
+              </manifest>
           ''')
 
-          os.makedirs(os.path.join(m_res, "mipmap-anydpi-v26"), exist_ok=True)
-          open(os.path.join(m_res, "drawable/ic_launcher_bg.xml"), "w", encoding="utf-8").write('''<?xml version="1.0" encoding="utf-8"?>
-          <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-              <gradient android:angle="135" android:startColor="#0284C7" android:endColor="#7C3AED" />
-          </shape>''')
-          open(os.path.join(m_res, "drawable/ic_launcher_fg.xml"), "w", encoding="utf-8").write('''<?xml version="1.0" encoding="utf-8"?>
-          <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-              <path android:fillColor="#FFFFFF" android:pathData="M54,32c-4.97,0 -9,4.03 -9,9v15c0,4.97 4.03,9 9,9s9,-4.03 9,-9V41C63,36.03 58.97,32 54,32z" />
-              <path android:fillColor="#FDE047" android:pathData="M71,56h-4c0,7.18 -5.82,13 -13,13s-13,-5.82 -13,-13h-4c0,8.72 6.56,15.91 15,16.88V80h4v-7.12C64.44,71.91 71,64.72 71,56z" />
-          </vector>''')
-          ai = '''<?xml version="1.0" encoding="utf-8"?>
-          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-              <background android:drawable="@drawable/ic_launcher_bg" />
-              <foreground android:drawable="@drawable/ic_launcher_fg" />
-          </adaptive-icon>'''
-          open(os.path.join(m_res, "mipmap-anydpi-v26/ic_launcher.xml"), "w", encoding="utf-8").write(ai)
-          open(os.path.join(m_res, "mipmap-anydpi-v26/ic_launcher_round.xml"), "w", encoding="utf-8").write(ai)
+          write_file(os.path.join(m_res, "drawable/ic_launcher_bg.xml"), '''
+              <?xml version="1.0" encoding="utf-8"?>
+              <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+                  <gradient android:angle="135" android:startColor="#0284C7" android:endColor="#7C3AED" />
+              </shape>
+          ''')
 
-          open(os.path.join(m_java, "VocalDspProcessor.kt"), "w", encoding="utf-8").write('''package com.karen.karaoke.mic
-          import kotlin.math.tanh
+          write_file(os.path.join(m_res, "drawable/ic_launcher_fg.xml"), '''
+              <?xml version="1.0" encoding="utf-8"?>
+              <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+                  <path android:fillColor="#FFFFFF" android:pathData="M54,32c-4.97,0 -9,4.03 -9,9v15c0,4.97 4.03,9 9,9s9,-4.03 9,-9V41C63,36.03 58.97,32 54,32z" />
+                  <path android:fillColor="#FDE047" android:pathData="M71,56h-4c0,7.18 -5.82,13 -13,13s-13,-5.82 -13,-13h-4c0,8.72 6.56,15.91 15,16.88V80h4v-7.12C64.44,71.91 71,64.72 71,56z" />
+              </vector>
+          ''')
 
-          class VocalDspProcessor(sampleRate: Int = 48000) {
-              private val bufferSize = (sampleRate * 0.35).toInt()
-              private val delayLine = FloatArray(bufferSize)
-              private var writePos = 0
-              private val tap1Offset = (sampleRate * 0.16).toInt()
-              private val tap2Offset = (sampleRate * 0.27).toInt()
+          ai_xml = '''
+              <?xml version="1.0" encoding="utf-8"?>
+              <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+                  <background android:drawable="@drawable/ic_launcher_bg" />
+                  <foreground android:drawable="@drawable/ic_launcher_fg" />
+              </adaptive-icon>
+          '''
+          write_file(os.path.join(m_res, "mipmap-anydpi-v26/ic_launcher.xml"), ai_xml)
+          write_file(os.path.join(m_res, "mipmap-anydpi-v26/ic_launcher_round.xml"), ai_xml)
 
-              @Volatile var gain: Float = 1.0f
-              @Volatile var echoMix: Float = 0.0f
+          write_file(os.path.join(m_java, "VocalDspProcessor.kt"), '''
+              package com.karen.karaoke.mic
+              import kotlin.math.tanh
 
-              fun processInPlace(samples: ShortArray) {
-                  val g = gain
-                  val mix = echoMix
-                  if (mix <= 0.005f) {
+              class VocalDspProcessor(sampleRate: Int = 48000) {
+                  private val bufferSize = (sampleRate * 0.35).toInt()
+                  private val delayLine = FloatArray(bufferSize)
+                  private var writePos = 0
+                  private val tap1Offset = (sampleRate * 0.16).toInt()
+                  private val tap2Offset = (sampleRate * 0.27).toInt()
+
+                  @Volatile var gain: Float = 1.0f
+                  @Volatile var echoMix: Float = 0.0f
+
+                  fun processInPlace(samples: ShortArray) {
+                      val g = gain
+                      val mix = echoMix
+                      if (mix <= 0.005f) {
+                          for (i in samples.indices) {
+                              val raw = (samples[i].toFloat() / 32768f) * g
+                              val clean = if (raw > 0.85f || raw < -0.85f) tanh(raw.toDouble()).toFloat() else raw
+                              samples[i] = (clean * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+                          }
+                          return
+                      }
                       for (i in samples.indices) {
                           val raw = (samples[i].toFloat() / 32768f) * g
-                          val clean = if (raw > 0.85f || raw < -0.85f) tanh(raw.toDouble()).toFloat() else raw
-                          samples[i] = (clean * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+                          var r1 = writePos - tap1Offset; if (r1 < 0) r1 += bufferSize
+                          var r2 = writePos - tap2Offset; if (r2 < 0) r2 += bufferSize
+                          val delayed = delayLine[r1] * 0.68f + delayLine[r2] * 0.32f
+                          delayLine[writePos] = (raw + delayed * 0.28f).coerceIn(-1.1f, 1.1f)
+                          writePos++; if (writePos >= bufferSize) writePos = 0
+                          val limited = tanh((raw + delayed * mix).toDouble()).toFloat()
+                          samples[i] = (limited * 32767f).toInt().coerceIn(-32768, 32767).toShort()
                       }
-                      return
-                  }
-                  for (i in samples.indices) {
-                      val raw = (samples[i].toFloat() / 32768f) * g
-                      var r1 = writePos - tap1Offset; if (r1 < 0) r1 += bufferSize
-                      var r2 = writePos - tap2Offset; if (r2 < 0) r2 += bufferSize
-                      val delayed = delayLine[r1] * 0.68f + delayLine[r2] * 0.32f
-                      delayLine[writePos] = (raw + delayed * 0.28f).coerceIn(-1.1f, 1.1f)
-                      writePos++; if (writePos >= bufferSize) writePos = 0
-                      val limited = tanh((raw + delayed * mix).toDouble()).toFloat()
-                      samples[i] = (limited * 32767f).toInt().coerceIn(-32768, 32767).toShort()
                   }
               }
-          }
           ''')
 
-          open(os.path.join(m_java, "UdpMicStreamer.kt"), "w", encoding="utf-8").write('''package com.karen.karaoke.mic
-          import android.annotation.SuppressLint
-          import android.content.Context
-          import android.media.*
-          import android.media.audiofx.*
-          import android.os.Process
-          import java.net.*
-          import java.nio.*
-          import java.util.concurrent.atomic.AtomicBoolean
-          import kotlin.math.*
+          write_file(os.path.join(m_java, "UdpMicStreamer.kt"), '''
+              package com.karen.karaoke.mic
+              import android.annotation.SuppressLint
+              import android.content.Context
+              import android.media.*
+              import android.media.audiofx.*
+              import android.os.Process
+              import java.net.*
+              import java.nio.*
+              import java.util.concurrent.atomic.AtomicBoolean
+              import kotlin.math.*
 
-          class UdpMicStreamer(private val context: Context, private val onLevelUpdate: (Int) -> Unit) {
-              companion object {
-                  const val SAMPLE_RATE = 48000
-                  const val SAMPLES_PER_FRAME = 960
-                  const val AUDIO_BYTES = SAMPLES_PER_FRAME * 2
-                  const val HEADER_BYTES = 8
-                  const val PACKET_BYTES = HEADER_BYTES + AUDIO_BYTES
-              }
-              val dsp = VocalDspProcessor(SAMPLE_RATE)
-              private val streaming = AtomicBoolean(false)
-              private var captureThread: Thread? = null
-              @Volatile var targetIp: String = ""
-              @Volatile var targetPort: Int = 55555
-              @Volatile var channelId: Int = 1
+              class UdpMicStreamer(private val context: Context, private val onLevelUpdate: (Int) -> Unit) {
+                  companion object {
+                      const val SAMPLE_RATE = 48000
+                      const val SAMPLES_PER_FRAME = 960
+                      const val AUDIO_BYTES = SAMPLES_PER_FRAME * 2
+                      const val HEADER_BYTES = 8
+                      const val PACKET_BYTES = HEADER_BYTES + AUDIO_BYTES
+                  }
+                  val dsp = VocalDspProcessor(SAMPLE_RATE)
+                  private val streaming = AtomicBoolean(false)
+                  private var captureThread: Thread? = null
+                  @Volatile var targetIp: String = ""
+                  @Volatile var targetPort: Int = 55555
+                  @Volatile var channelId: Int = 1
 
-              fun isRunning(): Boolean = streaming.get()
+                  fun isRunning(): Boolean = streaming.get()
 
-              @SuppressLint("MissingPermission")
-              fun start() {
-                  if (streaming.getAndSet(true)) return
-                  captureThread = Thread({
-                      Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-                      val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                      val prevMode = am?.mode ?: AudioManager.MODE_NORMAL
-                      try { am?.mode = AudioManager.MODE_IN_COMMUNICATION } catch (_: Exception) {}
+                  @SuppressLint("MissingPermission")
+                  fun start() {
+                      if (streaming.getAndSet(true)) return
+                      captureThread = Thread({
+                          Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+                          val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                          val prevMode = am?.mode ?: AudioManager.MODE_NORMAL
+                          try { am?.mode = AudioManager.MODE_IN_COMMUNICATION } catch (_: Exception) {}
 
-                      val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-                      val bufferSize = max(minBuf, AUDIO_BYTES * 4)
-                      var recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize)
-                      if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-                          recorder.release()
-                          recorder = AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize)
-                      }
-                      var aec: AcousticEchoCanceler? = null
-                      var ns: NoiseSuppressor? = null
-                      try {
-                          if (AcousticEchoCanceler.isAvailable()) aec = AcousticEchoCanceler.create(recorder.audioSessionId)?.apply { enabled = true }
-                          if (NoiseSuppressor.isAvailable()) ns = NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true }
-                      } catch (_: Exception) {}
-
-                      val socket = DatagramSocket()
-                      val frameSamples = ShortArray(SAMPLES_PER_FRAME)
-                      val packetBytes = ByteArray(PACKET_BYTES)
-                      val byteBuf = ByteBuffer.wrap(packetBytes).order(ByteOrder.LITTLE_ENDIAN)
-                      var seq = 0; var uiTick = 0; var cachedIp = ""; var cachedAddr: InetAddress? = null
-                      try {
-                          recorder.startRecording()
-                          while (streaming.get()) {
-                              var off = 0
-                              while (off < SAMPLES_PER_FRAME && streaming.get()) {
-                                  val r = recorder.read(frameSamples, off, SAMPLES_PER_FRAME - off)
-                                  if (r > 0) off += r else break
-                              }
-                              if (off == SAMPLES_PER_FRAME) {
-                                  dsp.processInPlace(frameSamples)
-                                  val ip = targetIp
-                                  if (ip.isNotEmpty() && ip != "0.0.0.0") {
-                                      if (ip != cachedIp) { cachedIp = ip; cachedAddr = try { InetAddress.getByName(ip) } catch (_: Exception) { null } }
-                                      cachedAddr?.let { addr ->
-                                          packetBytes[0] = 0x4B; packetBytes[1] = 0x4B
-                                          packetBytes[2] = channelId.toByte(); packetBytes[3] = 0x02
-                                          packetBytes[4] = (seq shr 24).toByte(); packetBytes[5] = (seq shr 16).toByte()
-                                          packetBytes[6] = (seq shr 8).toByte(); packetBytes[7] = seq.toByte(); seq++
-                                          byteBuf.position(HEADER_BYTES)
-                                          byteBuf.asShortBuffer().put(frameSamples)
-                                          try { socket.send(DatagramPacket(packetBytes, PACKET_BYTES, addr, targetPort)) } catch (_: Exception) {}
-                                      }
-                                  }
-                                  uiTick++; if (uiTick >= 4) { uiTick = 0; onLevelUpdate(computeRms(frameSamples)) }
-                              }
+                          val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                          val bufferSize = max(minBuf, AUDIO_BYTES * 4)
+                          var recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize)
+                          if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                              recorder.release()
+                              recorder = AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize)
                           }
-                      } catch (_: Exception) {
-                      } finally {
-                          try { aec?.release(); ns?.release() } catch (_: Exception) {}
-                          try { recorder.stop(); recorder.release() } catch (_: Exception) {}
-                          try { am?.mode = prevMode } catch (_: Exception) {}
-                          try { socket.close() } catch (_: Exception) {}
-                          onLevelUpdate(0)
-                      }
-                  }, "KaraOKMicCapture").apply { start() }
-              }
+                          var aec: AcousticEchoCanceler? = null
+                          var ns: NoiseSuppressor? = null
+                          try {
+                              if (AcousticEchoCanceler.isAvailable()) aec = AcousticEchoCanceler.create(recorder.audioSessionId)?.apply { enabled = true }
+                              if (NoiseSuppressor.isAvailable()) ns = NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true }
+                          } catch (_: Exception) {}
 
-              fun stop() { streaming.set(false); captureThread?.interrupt() }
+                          val socket = DatagramSocket()
+                          val frameSamples = ShortArray(SAMPLES_PER_FRAME)
+                          val packetBytes = ByteArray(PACKET_BYTES)
+                          val byteBuf = ByteBuffer.wrap(packetBytes).order(ByteOrder.LITTLE_ENDIAN)
+                          var seq = 0; var uiTick = 0; var cachedIp = ""; var cachedAddr: InetAddress? = null
+                          try {
+                              recorder.startRecording()
+                              while (streaming.get()) {
+                                  var off = 0
+                                  while (off < SAMPLES_PER_FRAME && streaming.get()) {
+                                      val r = recorder.read(frameSamples, off, SAMPLES_PER_FRAME - off)
+                                      if (r > 0) off += r else break
+                                  }
+                                  if (off == SAMPLES_PER_FRAME) {
+                                      dsp.processInPlace(frameSamples)
+                                      val ip = targetIp
+                                      if (ip.isNotEmpty() && ip != "0.0.0.0") {
+                                          if (ip != cachedIp) { cachedIp = ip; cachedAddr = try { InetAddress.getByName(ip) } catch (_: Exception) { null } }
+                                          cachedAddr?.let { addr ->
+                                              packetBytes[0] = 0x4B; packetBytes[1] = 0x4B
+                                              packetBytes[2] = channelId.toByte(); packetBytes[3] = 0x02
+                                              packetBytes[4] = (seq shr 24).toByte(); packetBytes[5] = (seq shr 16).toByte()
+                                              packetBytes[6] = (seq shr 8).toByte(); packetBytes[7] = seq.toByte(); seq++
+                                              byteBuf.position(HEADER_BYTES)
+                                              byteBuf.asShortBuffer().put(frameSamples)
+                                              try { socket.send(DatagramPacket(packetBytes, PACKET_BYTES, addr, targetPort)) } catch (_: Exception) {}
+                                          }
+                                      }
+                                      uiTick++; if (uiTick >= 4) { uiTick = 0; onLevelUpdate(computeRms(frameSamples)) }
+                                  }
+                              }
+                          } catch (_: Exception) {
+                          } finally {
+                              try { aec?.release(); ns?.release() } catch (_: Exception) {}
+                              try { recorder.stop(); recorder.release() } catch (_: Exception) {}
+                              try { am?.mode = prevMode } catch (_: Exception) {}
+                              try { socket.close() } catch (_: Exception) {}
+                              onLevelUpdate(0)
+                          }
+                      }, "KaraOKMicCapture").apply { start() }
+                  }
 
-              private fun computeRms(samples: ShortArray): Int {
-                  var sum = 0.0
-                  for (s in samples) { val v = s.toDouble(); sum += v * v }
-                  return ((sqrt(sum / samples.size) / 10000.0) * 100.0).toInt().coerceIn(0, 100)
+                  fun stop() { streaming.set(false); captureThread?.interrupt() }
+
+                  private fun computeRms(samples: ShortArray): Int {
+                      var sum = 0.0
+                      for (s in samples) { val v = s.toDouble(); sum += v * v }
+                      return ((sqrt(sum / samples.size) / 10000.0) * 100.0).toInt().coerceIn(0, 100)
+                  }
               }
-          }
           ''')
 
-          open(os.path.join(m_java, "KaraokeMicForegroundService.kt"), "w", encoding="utf-8").write('''package com.karen.karaoke.mic
-          import android.app.*
-          import android.content.*
-          import android.content.pm.ServiceInfo
-          import android.net.wifi.WifiManager
-          import android.os.*
-          import androidx.core.app.NotificationCompat
+          write_file(os.path.join(m_java, "KaraokeMicForegroundService.kt"), '''
+              package com.karen.karaoke.mic
+              import android.app.*
+              import android.content.*
+              import android.content.pm.ServiceInfo
+              import android.net.wifi.WifiManager
+              import android.os.*
+              import androidx.core.app.NotificationCompat
 
-          class KaraokeMicForegroundService : Service() {
-              companion object {
-                  const val CHANNEL_ID = "karaok_mic_live_channel"
-                  const val NOTIF_ID = 2026
-                  fun startService(context: Context) {
-                      val intent = Intent(context, KaraokeMicForegroundService::class.java)
+              class KaraokeMicForegroundService : Service() {
+                  companion object {
+                      const val CHANNEL_ID = "karaok_mic_live_channel"
+                      const val NOTIF_ID = 2026
+                      fun startService(context: Context) {
+                          val intent = Intent(context, KaraokeMicForegroundService::class.java)
+                          try {
+                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
+                              else context.startService(intent)
+                          } catch (_: Exception) {}
+                      }
+                      fun stopService(context: Context) {
+                          try { context.stopService(Intent(context, KaraokeMicForegroundService::class.java)) } catch (_: Exception) {}
+                      }
+                  }
+                  private var wakeLock: PowerManager.WakeLock? = null
+                  private var wifiLock: WifiManager.WifiLock? = null
+                  override fun onCreate() {
+                      super.onCreate()
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          val ch = NotificationChannel(CHANNEL_ID, "KaraOK Mic Live", NotificationManager.IMPORTANCE_LOW)
+                          getSystemService(NotificationManager::class.java)?.createNotificationChannel(ch)
+                      }
                       try {
-                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
-                          else context.startService(intent)
+                          val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                          wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "KaraOK:MicWakeLock")?.apply { setReferenceCounted(false); acquire() }
+                      } catch (_: Exception) {}
+                      try {
+                          val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                          val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else @Suppress("DEPRECATION") WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                          wifiLock = wm?.createWifiLock(mode, "KaraOK:LowLatencyWifiLock")?.apply { setReferenceCounted(false); acquire() }
                       } catch (_: Exception) {}
                   }
-                  fun stopService(context: Context) {
-                      try { context.stopService(Intent(context, KaraokeMicForegroundService::class.java)) } catch (_: Exception) {}
+                  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                      val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                      val notif = NotificationCompat.Builder(this, CHANNEL_ID)
+                          .setContentTitle("KaraOK Mic Live Aktif")
+                          .setContentText("Suara asli terhubung ke TV")
+                          .setSmallIcon(R.drawable.ic_launcher_fg)
+                          .setOngoing(true)
+                          .setContentIntent(pi)
+                          .build()
+                      try {
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                          else startForeground(NOTIF_ID, notif)
+                      } catch (_: Exception) {}
+                      return START_STICKY
                   }
-              }
-              private var wakeLock: PowerManager.WakeLock? = null
-              private var wifiLock: WifiManager.WifiLock? = null
-              override fun onCreate() {
-                  super.onCreate()
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                      val ch = NotificationChannel(CHANNEL_ID, "KaraOK Mic Live", NotificationManager.IMPORTANCE_LOW)
-                      getSystemService(NotificationManager::class.java)?.createNotificationChannel(ch)
+                  override fun onDestroy() {
+                      try { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE) else @Suppress("DEPRECATION") stopForeground(true) } catch (_: Exception) {}
+                      try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
+                      try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) {}
+                      super.onDestroy()
                   }
-                  try {
-                      val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
-                      wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "KaraOK:MicWakeLock")?.apply { setReferenceCounted(false); acquire() }
-                  } catch (_: Exception) {}
-                  try {
-                      val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-                      val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else @Suppress("DEPRECATION") WifiManager.WIFI_MODE_FULL_HIGH_PERF
-                      wifiLock = wm?.createWifiLock(mode, "KaraOK:LowLatencyWifiLock")?.apply { setReferenceCounted(false); acquire() }
-                  } catch (_: Exception) {}
+                  override fun onBind(intent: Intent?): IBinder? = null
               }
-              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-                  val pi = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-                  val notif = NotificationCompat.Builder(this, CHANNEL_ID)
-                      .setContentTitle("KaraOK Mic Live Aktif")
-                      .setContentText("Suara asli terhubung ke TV")
-                      .setSmallIcon(R.drawable.ic_launcher_fg)
-                      .setOngoing(true)
-                      .setContentIntent(pi)
-                      .build()
-                  try {
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-                      else startForeground(NOTIF_ID, notif)
-                  } catch (_: Exception) {}
-                  return START_STICKY
-              }
-              override fun onDestroy() {
-                  try { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE) else @Suppress("DEPRECATION") stopForeground(true) } catch (_: Exception) {}
-                  try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
-                  try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) {}
-                  super.onDestroy()
-              }
-              override fun onBind(intent: Intent?): IBinder? = null
-          }
           ''')
 
           layout_p = os.path.join(m_res, "layout/activity_main.xml")
           ltxt = open(layout_p, encoding="utf-8").read()
-          ltxt = ltxt.replace('<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"\n    android:layout_width="match_parent"',
-                              '<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"\n    android:id="@+id/rootLayout"\n    android:layout_width="match_parent"')
-          ltxt = ltxt.replace('<Button\n            android:id="@+id/btnManualIp"',
-                              '<Button\n            android:id="@+id/btnBatteryOpt"\n            android:layout_width="wrap_content"\n            android:layout_height="38dp"\n            android:layout_marginRight="6dp"\n            android:backgroundTint="#1E293B"\n            android:text="Baterai"\n            android:textAllCaps="false"\n            android:textColor="#38BDF8"\n            android:textSize="12sp" />\n\n        <Button\n            android:id="@+id/btnManualIp"')
+          if 'android:id="@+id/rootLayout"' not in ltxt:
+              ltxt = ltxt.replace('android:layout_width="match_parent"', 'android:id="@+id/rootLayout" android:layout_width="match_parent"', 1)
+          if 'android:id="@+id/btnBatteryOpt"' not in ltxt:
+              btn_xml = '<Button android:id="@+id/btnBatteryOpt" android:layout_width="wrap_content" android:layout_height="38dp" android:layout_marginRight="6dp" android:backgroundTint="#1E293B" android:text="Baterai" android:textAllCaps="false" android:textColor="#38BDF8" android:textSize="12sp" /> <Button android:id="@+id/btnManualIp"'
+              ltxt = ltxt.replace('<Button\n            android:id="@+id/btnManualIp"', btn_xml).replace('<Button android:id="@+id/btnManualIp"', btn_xml)
           ltxt = ltxt.replace('android:text="Volume Mic: 120%"', 'android:text="Volume Mic: 100%"').replace('android:progress="120"', 'android:progress="100"')
           ltxt = ltxt.replace('android:text="Efek Gema (Echo): 30%"', 'android:text="Efek Gema (Echo): 0% (Suara Asli)"').replace('android:progress="30"', 'android:progress="0"')
           open(layout_p, "w", encoding="utf-8").write(ltxt)
 
           act_p = os.path.join(m_java, "MainActivity.kt")
-          atxt = open(act_p, encoding="utf-8").read()
-          atxt = atxt.replace("import android.os.Bundle", "import android.content.Intent\nimport android.net.Uri\nimport android.os.Build\nimport android.os.Bundle\nimport android.provider.Settings\nimport androidx.core.view.ViewCompat\nimport androidx.core.view.WindowCompat\nimport androidx.core.view.WindowInsetsCompat")
-          atxt = atxt.replace("private lateinit var tvConnectionStatus: TextView", "private lateinit var rootLayout: View\n    private lateinit var tvConnectionStatus: TextView\n    private lateinit var btnBatteryOpt: Button")
-          atxt = atxt.replace("setContentView(R.layout.activity_main)", "WindowCompat.setDecorFitsSystemWindows(window, false)\n        setContentView(R.layout.activity_main)")
-          atxt = atxt.replace("bindViews()", "bindViews()\n        val pad = (14 * resources.displayMetrics.density).toInt()\n        ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { v, ins -> val b = ins.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()); v.setPadding(pad + b.left, pad + b.top, pad + b.right, pad + b.bottom); WindowInsetsCompat.CONSUMED }")
-          atxt = atxt.replace("tvConnectionStatus = findViewById(R.id.tvConnectionStatus)", "rootLayout = findViewById(R.id.rootLayout)\n        tvConnectionStatus = findViewById(R.id.tvConnectionStatus)\n        btnBatteryOpt = findViewById(R.id.btnBatteryOpt)")
-          atxt = atxt.replace("micStreamer = UdpMicStreamer { level ->", "micStreamer = UdpMicStreamer(this) { level ->")
-          atxt = atxt.replace("btnManualIp.setOnClickListener", "btnBatteryOpt.setOnClickListener { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) { try { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply { data = Uri.parse(\"package:$packageName\") }) } catch (_: Exception) { try { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {} } } }\n        btnManualIp.setOnClickListener")
-          atxt = atxt.replace("micStreamer.stop()", "micStreamer.stop()\n                KaraokeMicForegroundService.stopService(this)")
-          atxt = atxt.replace("micStreamer.start()", "KaraokeMicForegroundService.startService(this)\n                micStreamer.start()")
-          atxt = atxt.replace('tvEchoLabel.text = "Efek Gema (Echo): $progress%"', 'tvEchoLabel.text = if (progress == 0) "Efek Gema (Echo): 0% (Suara Asli)" else "Efek Gema (Echo): $progress%"')
-          open(act_p, "w", encoding="utf-8").write(atxt)
-
-          # --- 2. Perbaikan TV Mixer (20ms Jitter Buffer) & Pemutar YouTube TV ---
-          t_java = os.path.join(tv, "app/src/main/java/com/karen/karaoke/tv")
-
-          open(os.path.join(t_java, "UdpAudioMixerEngine.kt"), "w", encoding="utf-8").write('''package com.karen.karaoke.tv
-          import android.content.Context
-          import android.media.*
-          import android.os.*
-          import java.net.*
-          import java.nio.*
-          import java.util.concurrent.ArrayBlockingQueue
-          import java.util.concurrent.atomic.*
-          import kotlin.math.*
-
-          class UdpAudioMixerEngine(
-              private val context: Context,
-              private val udpPort: Int = 55555,
-              private val onStatusUpdate: (mic1Active: Boolean, mic1Level: Int, mic2Active: Boolean, mic2Level: Int) -> Unit
-          ) {
-              companion object {
-                  const val SAMPLE_RATE = 48000
-                  const val SAMPLES_PER_FRAME = 960
-                  const val AUDIO_BYTES_PER_FRAME = SAMPLES_PER_FRAME * 2
-                  const val HEADER_BYTES = 8
-                  const val PACKET_SIZE = HEADER_BYTES + AUDIO_BYTES_PER_FRAME
-              }
-              private val running = AtomicBoolean(false)
-              private var socket: DatagramSocket? = null
-              private var rxThread: Thread? = null
-              private var mixThread: Thread? = null
-              private val mic1Queue = ArrayBlockingQueue<ShortArray>(8)
-              private val mic2Queue = ArrayBlockingQueue<ShortArray>(8)
-              private val lastMic1Seen = AtomicLong(0L)
-              private val lastMic2Seen = AtomicLong(0L)
-              private val mic1Level = AtomicInteger(0)
-              private val mic2Level = AtomicInteger(0)
-              @Volatile private var activeSfxBuffer: ShortArray? = null
-              @Volatile private var activeSfxOffset: Int = 0
-              @Volatile private var isBluetoothA2dp: Boolean = false
-              @Volatile private var rebuildTrackRequested: Boolean = false
-              private var deviceCallback: AudioDeviceCallback? = null
-
-              fun start() {
-                  if (running.getAndSet(true)) return
-                  isBluetoothA2dp = detectBluetoothA2dp()
-                  registerAudioDeviceMonitor()
-
-                  rxThread = Thread({
-                      Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-                      try {
-                          val ds = DatagramSocket(udpPort).apply { reuseAddress = true; receiveBufferSize = 64 * 1024 }
-                          socket = ds
-                          val buf = ByteArray(2048)
-                          val packet = DatagramPacket(buf, buf.size)
-                          while (running.get()) {
-                              ds.receive(packet)
-                              if (packet.length >= PACKET_SIZE && buf[0] == 0x4B.toByte() && buf[1] == 0x4B.toByte()) {
-                                  val ch = buf[2].toInt() and 0xFF
-                                  val samples = ShortArray(SAMPLES_PER_FRAME)
-                                  ByteBuffer.wrap(buf, HEADER_BYTES, AUDIO_BYTES_PER_FRAME).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples)
-                                  val rms = computeRmsPercent(samples)
-                                  val now = System.currentTimeMillis()
-                                  if (ch == 1) {
-                                      lastMic1Seen.set(now); mic1Level.set(rms)
-                                      while (mic1Queue.size >= 5) mic1Queue.poll()
-                                      mic1Queue.offer(samples)
-                                  } else if (ch == 2) {
-                                      lastMic2Seen.set(now); mic2Level.set(rms)
-                                      while (mic2Queue.size >= 5) mic2Queue.poll()
-                                      mic2Queue.offer(samples)
-                                  }
-                              }
-                          }
-                      } catch (_: Exception) {}
-                  }, "KaraOKAudioRx").apply { start() }
-
-                  mixThread = Thread({
-                      Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-                      var audioTrack = buildOptimalAudioTrack(isBluetoothA2dp)
-                      audioTrack.play()
-                      val mixedFrame = ShortArray(SAMPLES_PER_FRAME)
-                      val silenceFrame = ShortArray(SAMPLES_PER_FRAME)
-                      var lastF1: ShortArray? = null; var lastF2: ShortArray? = null
-                      var missF1 = 0; var missF2 = 0
-                      var mic1Primed = false; var mic2Primed = false; var uiTick = 0
-                      try {
-                          while (running.get()) {
-                              if (rebuildTrackRequested) {
-                                  rebuildTrackRequested = false
-                                  try { audioTrack.stop(); audioTrack.release() } catch (_: Exception) {}
-                                  audioTrack = buildOptimalAudioTrack(isBluetoothA2dp)
-                                  audioTrack.play()
-                              }
-                              if (!mic1Primed && mic1Queue.size >= 2) mic1Primed = true
-                              if (!mic2Primed && mic2Queue.size >= 2) mic2Primed = true
-                              val rawF1 = if (mic1Primed) mic1Queue.poll() else null
-                              val rawF2 = if (mic2Primed) mic2Queue.poll() else null
-
-                              val f1: ShortArray? = if (rawF1 != null) { lastF1 = rawF1; missF1 = 0; rawF1 }
-                              else if (lastF1 != null && missF1 < 2) {
-                                  missF1++; val d = if (missF1 == 1) 0.5f else 0.15f
-                                  ShortArray(SAMPLES_PER_FRAME) { i -> (lastF1!![i] * d).toInt().toShort() }
-                              } else { lastF1 = null; mic1Primed = false; null }
-
-                              val f2: ShortArray? = if (rawF2 != null) { lastF2 = rawF2; missF2 = 0; rawF2 }
-                              else if (lastF2 != null && missF2 < 2) {
-                                  missF2++; val d = if (missF2 == 1) 0.5f else 0.15f
-                                  ShortArray(SAMPLES_PER_FRAME) { i -> (lastF2!![i] * d).toInt().toShort() }
-                              } else { lastF2 = null; mic2Primed = false; null }
-
-                              val sfx = activeSfxBuffer; var sfxPos = activeSfxOffset
-                              if (f1 != null || f2 != null || sfx != null) {
-                                  for (i in 0 until SAMPLES_PER_FRAME) {
-                                      var sum = 0
-                                      if (f1 != null) sum += f1[i].toInt()
-                                      if (f2 != null) sum += f2[i].toInt()
-                                      if (sfx != null && sfxPos < sfx.size) { sum += sfx[sfxPos].toInt(); sfxPos++ }
-                                      mixedFrame[i] = sum.coerceIn(-32768, 32767).toShort()
-                                  }
-                                  if (sfx != null) {
-                                      if (sfxPos >= sfx.size) { activeSfxBuffer = null; activeSfxOffset = 0 } else activeSfxOffset = sfxPos
-                                  }
-                                  audioTrack.write(mixedFrame, 0, SAMPLES_PER_FRAME, AudioTrack.WRITE_BLOCKING)
-                              } else {
-                                  audioTrack.write(silenceFrame, 0, SAMPLES_PER_FRAME, AudioTrack.WRITE_BLOCKING)
-                              }
-                              uiTick++
-                              if (uiTick >= 8) {
-                                  uiTick = 0
-                                  val now = System.currentTimeMillis()
-                                  val m1On = (now - lastMic1Seen.get()) < 1000L
-                                  val m2On = (now - lastMic2Seen.get()) < 1000L
-                                  onStatusUpdate(m1On, if (m1On) mic1Level.get() else 0, m2On, if (m2On) mic2Level.get() else 0)
-                              }
-                          }
-                      } catch (_: Exception) {
-                      } finally {
-                          try { audioTrack.stop(); audioTrack.release() } catch (_: Exception) {}
-                      }
-                  }, "KaraOKAudioMix").apply { start() }
-              }
-
-              private fun buildOptimalAudioTrack(bt: Boolean): AudioTrack {
-                  val minBuf = AudioTrack.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-                  val targetBuf = if (bt) max(minBuf, AUDIO_BYTES_PER_FRAME * 4) else max(minBuf, AUDIO_BYTES_PER_FRAME * 3)
-                  val attr = if (bt) AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
-                  else AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
-                  val fmt = AudioFormat.Builder().setSampleRate(SAMPLE_RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
-                  val b = AudioTrack.Builder().setAudioAttributes(attr).setAudioFormat(fmt).setBufferSizeInBytes(targetBuf).setTransferMode(AudioTrack.MODE_STREAM)
-                  if (!bt && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) b.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
-                  return b.build()
-              }
-
-              private fun detectBluetoothA2dp(): Boolean {
-                  val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                      for (dev in am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) if (dev.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) return true
-                  }
-                  @Suppress("DEPRECATION") return am.isBluetoothA2dpOn
-              }
-
-              private fun registerAudioDeviceMonitor() {
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                      val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-                      val cb = object : AudioDeviceCallback() {
-                          override fun onAudioDevicesAdded(a: Array<out AudioDeviceInfo>?) { val n = detectBluetoothA2dp(); if (n != isBluetoothA2dp) { isBluetoothA2dp = n; rebuildTrackRequested = true } }
-                          override fun onAudioDevicesRemoved(r: Array<out AudioDeviceInfo>?) { val n = detectBluetoothA2dp(); if (n != isBluetoothA2dp) { isBluetoothA2dp = n; rebuildTrackRequested = true } }
-                      }
-                      deviceCallback = cb
-                      am.registerAudioDeviceCallback(cb, Handler(Looper.getMainLooper()))
-                  }
-              }
-
-              fun triggerSfx(type: String) { activeSfxBuffer = SoundboardSynth.generateSfx(type); activeSfxOffset = 0 }
-
-              fun stop() {
-                  running.set(false)
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) deviceCallback?.let { (context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)?.unregisterAudioDeviceCallback(it) }
-                  try { socket?.close() } catch (_: Exception) {}
-                  rxThread?.interrupt(); mixThread?.interrupt()
-              }
-
-              private fun computeRmsPercent(samples: ShortArray): Int {
-                  var sum = 0.0
-                  for (s in samples) { val v = s.toDouble(); sum += v * v }
-                  return ((sqrt(sum / samples.size) / 10000.0) * 100.0).toInt().coerceIn(0, 100)
-              }
-          }
-          ''')
-
-          open(os.path.join(t_java, "MainActivity.kt"), "w", encoding="utf-8").write('''package com.karen.karaoke.tv
-          import android.annotation.SuppressLint
-          import android.graphics.Color
-          import android.net.wifi.WifiManager
-          import android.os.*
-          import android.view.*
-          import android.webkit.*
-          import android.widget.*
-          import androidx.appcompat.app.AppCompatActivity
-          import java.net.*
-          import java.util.Locale
-
-          class MainActivity : AppCompatActivity() {
-              private lateinit var youtubeWebView: WebView
-              private lateinit var idleOverlay: View
-              private lateinit var tvIpAddressLarge: TextView
-              private lateinit var tvHudIp: TextView
-              private lateinit var tvMic1Status: TextView
-              private lateinit var tvMic2Status: TextView
-              private lateinit var pbMic1: ProgressBar
-              private lateinit var pbMic2: ProgressBar
-              private lateinit var tvQueueCount: TextView
-              private lateinit var tvBannerNotify: TextView
-
-              private lateinit var audioMixer: UdpAudioMixerEngine
-              private lateinit var controlServer: LocalControlServer
-              private lateinit var discoveryBroadcaster: TvDiscoveryBroadcaster
-
-              private val uiHandler = Handler(Looper.getMainLooper())
-              @Volatile private var currentVideoId: String = ""
-              @Volatile private var songEndReported: Boolean = false
-
-              @SuppressLint("SetJavaScriptEnabled")
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  setContentView(R.layout.activity_main)
-
-                  youtubeWebView = findViewById(R.id.youtubeWebView)
-                  idleOverlay = findViewById(R.id.idleOverlay)
-                  tvIpAddressLarge = findViewById(R.id.tvIpAddressLarge)
-                  tvHudIp = findViewById(R.id.tvHudIp)
-                  tvMic1Status = findViewById(R.id.tvMic1Status)
-                  tvMic2Status = findViewById(R.id.tvMic2Status)
-                  pbMic1 = findViewById(R.id.pbMic1)
-                  pbMic2 = findViewById(R.id.pbMic2)
-                  tvQueueCount = findViewById(R.id.tvQueueCount)
-                  tvBannerNotify = findViewById(R.id.tvBannerNotify)
-
-                  setupYoutubePlayer()
-
-                  val ip = getLocalWifiIp()
-                  tvIpAddressLarge.text = "IP TV: $ip"
-                  tvHudIp.text = "IP: $ip"
-
-                  audioMixer = UdpAudioMixerEngine(this, 55555) { m1On, m1Lvl, m2On, m2Lvl ->
-                      uiHandler.post {
-                          tvMic1Status.text = if (m1On) "MIC 1: ON" else "MIC 1: OFF"
-                          tvMic1Status.setTextColor(if (m1On) Color.parseColor("#38BDF8") else Color.parseColor("#64748B"))
-                          pbMic1.progress = m1Lvl
-                          tvMic2Status.text = if (m2On) "MIC 2: ON" else "MIC 2: OFF"
-                          tvMic2Status.setTextColor(if (m2On) Color.parseColor("#F43F5E") else Color.parseColor("#64748B"))
-                          pbMic2.progress = m2Lvl
-                      }
-                  }
-
-                  controlServer = LocalControlServer(
-                      port = 8080,
-                      onPlayVideo = { song ->
-                          uiHandler.post {
-                              idleOverlay.visibility = View.GONE
-                              showBanner("Memutar: ${song.title} (${song.addedBy})")
-                              loadYoutubeVideo(song.videoId)
-                          }
-                      },
-                      onPlayerCommand = { cmd ->
-                          uiHandler.post {
-                              when {
-                                  cmd == "toggle" -> youtubeWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v){if(v.paused)v.play();else v.pause();}})();", null)
-                                  cmd == "restart" -> youtubeWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v){v.currentTime=0;v.play();}})();", null)
-                                  cmd == "idle" -> { currentVideoId = ""; idleOverlay.visibility = View.VISIBLE; youtubeWebView.loadUrl("about:blank") }
-                                  cmd.startsWith("vol:") -> {
-                                      val vol = cmd.removePrefix("vol:").toIntOrNull() ?: 85
-                                      val norm = (vol.coerceIn(0, 100) / 100.0)
-                                      youtubeWebView.evaluateJavascript("(function(){var v=document.querySelector('video');if(v){v.muted=false;v.volume=$norm;}})();", null)
-                                      showBanner("Volume Musik: $vol%")
-                                  }
-                              }
-                          }
-                      },
-                      onSfxCommand = { type ->
-                          audioMixer.triggerSfx(type)
-                          uiHandler.post {
-                              val label = when (type) {
-                                  "applause" -> "TEPUK TANGAN!"
-                                  "cheer" -> "SORAK MERIAH!"
-                                  "airhorn" -> "TEROMPET PESTA!"
-                                  "drumroll" -> "DRUM ROLL!"
-                                  else -> "EFEK SUARA!"
-                              }
-                              showBanner(label)
-                          }
-                      },
-                      onQueueChanged = { count -> uiHandler.post { tvQueueCount.text = "Antrean: $count lagu" } }
-                  )
-
-                  discoveryBroadcaster = TvDiscoveryBroadcaster({ getLocalWifiIp() }, 8080, 55555)
-                  audioMixer.start(); controlServer.start(); discoveryBroadcaster.start()
-              }
-
-              @SuppressLint("SetJavaScriptEnabled")
-              private fun setupYoutubePlayer() {
-                  youtubeWebView.setBackgroundColor(Color.BLACK)
-                  val s = youtubeWebView.settings
-                  s.javaScriptEnabled = true
-                  s.domStorageEnabled = true
-                  s.databaseEnabled = true
-                  s.mediaPlaybackRequiresUserGesture = false
-                  s.cacheMode = WebSettings.LOAD_DEFAULT
-                  s.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                  s.useWideViewPort = true
-                  s.loadWithOverviewMode = true
-                  s.userAgentString = "Mozilla/5.0 (Linux; Android 11; Pixel 5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
-
-                  CookieManager.getInstance().setAcceptCookie(true)
-                  CookieManager.getInstance().setAcceptThirdPartyCookies(youtubeWebView, true)
-
-                  youtubeWebView.webChromeClient = WebChromeClient()
-                  youtubeWebView.addJavascriptInterface(TvJsBridge(), "AndroidTvBridge")
-                  youtubeWebView.webViewClient = object : WebViewClient() {
-                      override fun onPageFinished(view: WebView?, url: String?) {
-                          super.onPageFinished(view, url)
-                          if (url == null || url == "about:blank" || currentVideoId.isEmpty()) return
-                          injectFullscreenAutoplayScript()
-                          uiHandler.postDelayed({ simulateCenterTap() }, 900)
-                          uiHandler.postDelayed({ injectFullscreenAutoplayScript(); simulateCenterTap() }, 2400)
-                      }
-                  }
-              }
-
-              private fun loadYoutubeVideo(videoId: String) {
-                  currentVideoId = videoId
-                  songEndReported = false
-                  youtubeWebView.stopLoading()
-                  youtubeWebView.loadUrl("https://m.youtube.com/watch?v=$videoId")
-              }
-
-              private fun simulateCenterTap() {
-                  if (idleOverlay.visibility == View.VISIBLE || youtubeWebView.width == 0 || youtubeWebView.height == 0) return
-                  val x = youtubeWebView.width / 2f; val y = youtubeWebView.height / 2f
-                  val now = SystemClock.uptimeMillis()
-                  val d = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
-                  val u = MotionEvent.obtain(now + 40, now + 40, MotionEvent.ACTION_UP, x, y, 0)
-                  youtubeWebView.dispatchTouchEvent(d); youtubeWebView.dispatchTouchEvent(u)
-                  d.recycle(); u.recycle()
-              }
-
-              private fun injectFullscreenAutoplayScript() {
-                  val js = "(function(){" +
-                      "if(!document.getElementById('karaok-tv-style')){" +
-                      "var st=document.createElement('style');st.id='karaok-tv-style';" +
-                      "st.innerHTML='html,body{background:#000!important;overflow:hidden!important;margin:0!important;padding:0!important;}ytm-mobile-topbar-renderer,header,#below,ytm-item-section-renderer,ytm-single-column-watch-next-results-renderer>:not(#player-container-id){display:none!important;}#player-container-id,.player-container,#player,.html5-video-player{position:fixed!important;top:0!important;left:0!important;width:100vw!important;height:100vh!important;z-index:99999!important;background:#000!important;}video{width:100vw!important;height:100vh!important;object-fit:contain!important;background:#000!important;}';" +
-                      "document.head.appendChild(st);}" +
-                      "if(!window.__karaokWatcherInstalled){window.__karaokWatcherInstalled=true;" +
-                      "setInterval(function(){" +
-                      "var sk=document.querySelector('.ytp-ad-skip-button,.ytp-skip-ad-button,.ytp-ad-skip-button-modern');if(sk)sk.click();" +
-                      "var un=document.querySelector('.ytp-unmute');if(un&&un.offsetParent!==null)un.click();" +
-                      "var bp=document.querySelector('.ytp-large-play-button');if(bp&&bp.offsetParent!==null)bp.click();" +
-                      "var v=document.querySelector('video');" +
-                      "if(v){if(v.muted)v.muted=false;if(v.paused&&!v.ended&&v.readyState>=2)v.play().catch(function(){});" +
-                      "if(!v.__karaokEndedHooked){v.__karaokEndedHooked=true;v.addEventListener('ended',function(){" +
-                      "var ad=document.querySelector('.ad-showing');if(!ad&&v.duration>15&&v.currentTime>=v.duration-2.0)AndroidTvBridge.onVideoEnded();" +
-                      "});}}" +
-                      "},800);}" +
-                      "})();"
-                  youtubeWebView.evaluateJavascript(js, null)
-              }
-
-              inner class TvJsBridge {
-                  @JavascriptInterface
-                  fun onVideoEnded() {
-                      if (!songEndReported) {
-                          songEndReported = true
-                          uiHandler.post { controlServer.onSongEnded() }
-                      }
-                  }
-              }
-
-              private fun showBanner(msg: String) {
-                  tvBannerNotify.text = msg; tvBannerNotify.visibility = View.VISIBLE
-                  uiHandler.removeCallbacks(hideBannerRunnable)
-                  uiHandler.postDelayed(hideBannerRunnable, 3000)
-              }
-              private val hideBannerRunnable = Runnable { tvBannerNotify.visibility = View.GONE }
-
-              private fun getLocalWifiIp(): String {
-                  try {
-                      val wm = applicationContext.getSystemService(WIFI_SERVICE) as? WifiManager
-                      val ipInt = wm?.connectionInfo?.ipAddress ?: 0
-                      if (ipInt != 0) return String.format(Locale.US, "%d.%d.%d.%d", ipInt and 0xff, ipInt shr 8 and 0xff, ipInt shr 16 and 0xff, ipInt shr 24 and 0xff)
-                      val ifs = NetworkInterface.getNetworkInterfaces()
-                      while (ifs.hasMore
