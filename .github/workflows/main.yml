@@ -1,6 +1,75 @@
-- name: Upload APK ke Artifacts
+name: Build KaraOK APKs (TV & HP)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-apks:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Ekstrak ZIP Proyek
+        run: |
+          if [ -f "KaraOK_FullProject_v2.zip" ]; then
+            unzip -oq "KaraOK_FullProject_v2.zip" -d .
+          else
+            ZIP_FILE=$(find . -maxdepth 2 -type f -name "*.zip" | head -n 1)
+            if [ -n "$ZIP_FILE" ]; then
+              unzip -oq "$ZIP_FILE" -d .
+            fi
+          fi
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Accept Android SDK Licenses
+        run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build APK TV & HP Mic
+        run: |
+          set -e
+          TV_DIR=$(find . -type d -name "KarenKaraokeTV" | head -n 1)
+          MIC_DIR=$(find . -type d -name "KarenKaraokeMic" | head -n 1)
+
+          if [ -z "$TV_DIR" ] || [ -z "$MIC_DIR" ]; then
+            echo "ERROR: Folder KarenKaraokeTV atau KarenKaraokeMic nggak ketemu!"
+            find . -maxdepth 3
+            exit 1
+          fi
+
+          echo "=== Building KaraOK TV ($TV_DIR) ==="
+          (cd "$TV_DIR" && gradle assembleDebug --no-daemon)
+
+          echo "=== Building KaraOK HP Mic ($MIC_DIR) ==="
+          (cd "$MIC_DIR" && gradle assembleDebug --no-daemon)
+
+          mkdir -p out_apks/tv out_apks/mic
+          cp "$TV_DIR/app/build/outputs/apk/debug/app-debug.apk" out_apks/tv/KaraOK-TV.apk
+          cp "$MIC_DIR/app/build/outputs/apk/debug/app-debug.apk" out_apks/mic/KaraOK-HP-Mic.apk
+
+      - name: Upload APK TV (Mi TV Stick)
         uses: actions/upload-artifact@v4
         with:
-          name: KaraOK-APKs
-          path: "**/build/outputs/apk/**/*.apk"
+          name: KaraOK-TV-Android9
+          path: out_apks/tv/KaraOK-TV.apk
+          if-no-files-found: error
+
+      - name: Upload APK HP Mic (Android)
+        uses: actions/upload-artifact@v4
+        with:
+          name: KaraOK-HP-Mic
+          path: out_apks/mic/KaraOK-HP-Mic.apk
           if-no-files-found: error
