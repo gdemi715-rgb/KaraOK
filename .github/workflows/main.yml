@@ -1,4 +1,4 @@
-name: Build KaraOK APKs (TV & HP)
+name: Build KaraOK v4 APKs (TV & HP)
 
 on:
   push:
@@ -13,14 +13,17 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Ekstrak ZIP Proyek
+      - name: Ekstrak ZIP Proyek v4
         run: |
-          if [ -f "KaraOK_FullProject_v2.zip" ]; then
-            unzip -oq "KaraOK_FullProject_v2.zip" -d .
+          rm -rf _build_src
+          if [ -f "KaraOK_FullProject_v4.zip" ]; then
+            mkdir -p _build_src
+            unzip -oq "KaraOK_FullProject_v4.zip" -d _build_src
           else
-            ZIP_FILE=$(find . -maxdepth 2 -type f -name "*.zip" | head -n 1)
+            ZIP_FILE=$(ls -t *.zip 2>/dev/null | head -n 1)
             if [ -n "$ZIP_FILE" ]; then
-              unzip -oq "$ZIP_FILE" -d .
+              mkdir -p _build_src
+              unzip -oq "$ZIP_FILE" -d _build_src
             fi
           fi
 
@@ -38,38 +41,43 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build APK TV & HP Mic
+      - name: Build APK TV & HP Mic v4
         run: |
           set -e
-          TV_DIR=$(find . -type d -name "KarenKaraokeTV" | head -n 1)
-          MIC_DIR=$(find . -type d -name "KarenKaraokeMic" | head -n 1)
+          SEARCH_DIR="."
+          if [ -d "_build_src" ]; then
+            SEARCH_DIR="_build_src"
+          fi
+
+          TV_DIR=$(find "$SEARCH_DIR" -type d -name "KarenKaraokeTV" | head -n 1)
+          MIC_DIR=$(find "$SEARCH_DIR" -type d -name "KarenKaraokeMic" | head -n 1)
 
           if [ -z "$TV_DIR" ] || [ -z "$MIC_DIR" ]; then
-            echo "ERROR: Folder KarenKaraokeTV atau KarenKaraokeMic nggak ketemu!"
-            find . -maxdepth 3
+            echo "ERROR: Folder KarenKaraokeTV atau KarenKaraokeMic tidak ditemukan!"
+            find "$SEARCH_DIR" -maxdepth 3
             exit 1
           fi
 
-          echo "=== Building KaraOK TV ($TV_DIR) ==="
+          echo "=== Building KaraOK TV v4 ($TV_DIR) ==="
           (cd "$TV_DIR" && gradle assembleDebug --no-daemon)
 
-          echo "=== Building KaraOK HP Mic ($MIC_DIR) ==="
+          echo "=== Building KaraOK HP Mic v4 ($MIC_DIR) ==="
           (cd "$MIC_DIR" && gradle assembleDebug --no-daemon)
 
           mkdir -p out_apks/tv out_apks/mic
-          cp "$TV_DIR/app/build/outputs/apk/debug/app-debug.apk" out_apks/tv/KaraOK-TV.apk
-          cp "$MIC_DIR/app/build/outputs/apk/debug/app-debug.apk" out_apks/mic/KaraOK-HP-Mic.apk
+          cp "$TV_DIR/app/build/outputs/apk/debug/app-debug.apk" out_apks/tv/KaraOK-TV-v4.apk
+          cp "$MIC_DIR/app/build/outputs/apk/debug/app-debug.apk" out_apks/mic/KaraOK-HP-Mic-v4.apk
 
       - name: Upload APK TV (Mi TV Stick)
         uses: actions/upload-artifact@v4
         with:
-          name: KaraOK-TV-Android9
-          path: out_apks/tv/KaraOK-TV.apk
+          name: KaraOK-TV-v4-Android9
+          path: out_apks/tv/KaraOK-TV-v4.apk
           if-no-files-found: error
 
       - name: Upload APK HP Mic (Android)
         uses: actions/upload-artifact@v4
         with:
-          name: KaraOK-HP-Mic
-          path: out_apks/mic/KaraOK-HP-Mic.apk
+          name: KaraOK-HP-Mic-v4
+          path: out_apks/mic/KaraOK-HP-Mic-v4.apk
           if-no-files-found: error
