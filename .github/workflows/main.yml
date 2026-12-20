@@ -1,4 +1,4 @@
-name: Build KaraOK v4 APKs (TV & HP)
+name: Build KaraOK v5 APKs (TV & HP)
 
 on:
   push:
@@ -13,12 +13,12 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Ekstrak ZIP Proyek v4
+      - name: Ekstrak ZIP Proyek v5
         run: |
           rm -rf _build_src
-          if [ -f "KaraOK_FullProject_v4.zip" ]; then
+          if [ -f "KaraOK_FullProject_v5.zip" ]; then
             mkdir -p _build_src
-            unzip -oq "KaraOK_FullProject_v4.zip" -d _build_src
+            unzip -oq "KaraOK_FullProject_v5.zip" -d _build_src
           else
             ZIP_FILE=$(ls -t *.zip 2>/dev/null | head -n 1)
             if [ -n "$ZIP_FILE" ]; then
@@ -41,7 +41,7 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build APK TV & HP Mic v4
+      - name: Build APK TV & HP Mic v5
         run: |
           set -e
           SEARCH_DIR="."
@@ -58,26 +58,26 @@ jobs:
             exit 1
           fi
 
-          echo "=== Building KaraOK TV v4 ($TV_DIR) ==="
+          echo "=== Building KaraOK TV v5 ($TV_DIR) ==="
           (cd "$TV_DIR" && gradle assembleDebug --no-daemon)
 
-          echo "=== Building KaraOK HP Mic v4 ($MIC_DIR) ==="
+          echo "=== Building KaraOK HP Mic v5 ($MIC_DIR) ==="
           (cd "$MIC_DIR" && gradle assembleDebug --no-daemon)
 
           mkdir -p out_apks/tv out_apks/mic
-          cp "$TV_DIR/app/build/outputs/apk/debug/app-debug.apk" out_apks/tv/KaraOK-TV-v4.apk
-          cp "$MIC_DIR/app/build/outputs/apk/debug/app-debug.apk" out_apks/mic/KaraOK-HP-Mic-v4.apk
+          cp "$TV_DIR/app/build/outputs/apk/debug/app-debug.apk" out_apks/tv/KaraOK-TV-v5.apk
+          cp "$MIC_DIR/app/build/outputs/apk/debug/app-debug.apk" out_apks/mic/KaraOK-HP-Mic-v5.apk
 
       - name: Upload APK TV (Mi TV Stick)
         uses: actions/upload-artifact@v4
         with:
-          name: KaraOK-TV-v4-Android9
-          path: out_apks/tv/KaraOK-TV-v4.apk
+          name: KaraOK-TV-v5-Android9
+          path: out_apks/tv/KaraOK-TV-v5.apk
           if-no-files-found: error
 
       - name: Upload APK HP Mic (Android)
         uses: actions/upload-artifact@v4
         with:
-          name: KaraOK-HP-Mic-v4
-          path: out_apks/mic/KaraOK-HP-Mic-v4.apk
+          name: KaraOK-HP-Mic-v5
+          path: out_apks/mic/KaraOK-HP-Mic-v5.apk
           if-no-files-found: error
